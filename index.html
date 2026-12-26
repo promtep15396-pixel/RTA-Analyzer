@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101827">
+<title>RTA Analyzer — Real-time Audio</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#121e30;--panel2:#18263b;--line:#2a3a52;--text:#edf4ff;--muted:#9fb0c7;--cyan:#42d7f5;--green:#6ee7a8;--gold:#f6c65b;--red:#ff6b78}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(1000px 500px at 50% -10%,#1b3554 0%,var(--bg) 65%);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{padding:22px 18px 14px;max-width:1200px;margin:auto}h1{margin:0;font-size:clamp(23px,4vw,34px);letter-spacing:.2px}.sub{color:var(--muted);margin-top:5px}
+main{max-width:1200px;margin:auto;padding:0 16px 32px;display:grid;gap:14px}.panel{background:linear-gradient(145deg,rgba(24,38,59,.97),rgba(15,26,42,.97));border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:0 12px 35px #0003}
+.controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:end}
+label{display:block;color:var(--muted);font-size:12px;margin:0 0 6px}select,button,input[type=range]{width:100%}select{background:#0c1728;color:var(--text);border:1px solid #344862;border-radius:9px;padding:11px;min-height:42px}
+button{border:0;border-radius:10px;padding:12px 15px;font-weight:700;cursor:pointer;background:var(--cyan);color:#06121d;min-height:42px}button.secondary{background:#263b56;color:var(--text);border:1px solid #3b526e}button:disabled{opacity:.45;cursor:not-allowed}
+.actions{display:flex;gap:9px}.actions button{flex:1}
+.status{display:flex;gap:9px;align-items:center;color:var(--muted);font-size:13px;margin-top:12px}.dot{width:9px;height:9px;border-radius:50%;background:#78869a}.dot.live{background:var(--green);box-shadow:0 0 12px var(--green)}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.metric{background:#0c1728;border:1px solid #263a54;border-radius:12px;padding:12px}.metric span{display:block;color:var(--muted);font-size:12px}.metric strong{display:block;font-size:clamp(19px,3vw,27px);font-variant-numeric:tabular-nums;margin-top:4px}
+.section-title{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0 0 10px}.section-title h2{font-size:16px;margin:0}.hint{font-size:12px;color:var(--muted)}
+canvas{display:block;width:100%;height:270px;background:#081321;border:1px solid #263a54;border-radius:10px}
+#bars{height:260px}.chart-wrap{position:relative}.legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:12px;margin-top:9px}.swatch{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}
+.range-row{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center}.range-row output{color:var(--cyan);font-variant-numeric:tabular-nums}
+footer{max-width:1200px;margin:auto;padding:0 18px 28px;color:var(--muted);font-size:12px}
+.note{border-left:3px solid var(--gold);padding:9px 12px;background:#f6c65b10;color:#d8e1ed;border-radius:6px;font-size:13px}
+@media(max-width:760px){.controls{grid-template-columns:1fr 1fr}.metrics{grid-template-columns:1fr 1fr}canvas{height:235px}}
+@media(max-width:430px){.controls{grid-template-columns:1fr}.actions{grid-column:1}.panel{padding:13px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>RTA Analyzer</h1>
+  <div class="sub">Real-time Audio Spectrum &amp; 31-Band Analyzer</div>
+</header>
+<main>
+  <section class="panel">
+    <div class="controls">
+      <div>
+        <label for="device">แหล่งรับเสียง / Audio Input</label>
+        <select id="device"><option value="">ไมโครโฟนเริ่มต้นของอุปกรณ์</option></select>
+      </div>
+      <div>
+        <label for="fft">ความละเอียด FFT</label>
+        <select id="fft"><option value="2048">2048 — ตอบสนองเร็ว</option><option value="4096" selected>4096 — สมดุล</option><option value="8192">8192 — ละเอียด</option><option value="16384">16384 — ความถี่ละเอียดสูง</option></select>
+      </div>
+      <div>
+        <label for="smoothing">ความนิ่งของกราฟ</label>
+        <select id="smoothing"><option value="0.15">เร็ว</option><option value="0.55" selected>ปานกลาง</option><option value="0.8">นิ่ง</option><option value="0.92">นิ่งมาก</option></select>
+      </div>
+      <div class="actions">
+        <button id="start">เริ่มวิเคราะห์</button>
+        <button id="stop" class="secondary" disabled>หยุด</button>
+      </div>
+    </div>
+    <div class="status"><span id="dot" class="dot"></span><span id="status">พร้อมใช้งาน — กด “เริ่มวิเคราะห์” และอนุญาตการใช้ไมโครโฟน</span></div>
+  </section>
+
+  <section class="metrics">
+    <div class="metric"><span>ระดับสัญญาณ RMS</span><strong id="rms">— dBFS</strong></div>
+    <div class="metric"><span>Peak</span><strong id="peak">— dBFS</strong></div>
+    <div class="metric"><span>ความถี่เด่น</span><strong id="dominant">— Hz</strong></div>
+    <div class="metric"><span>สถานะอินพุต</span><strong id="inputState">หยุด</strong></div>
+  </section>
+
+  <section class="panel">
+    <div class="section-title"><h2>Frequency Spectrum — Real-time</h2><span class="hint">20 Hz – 20 kHz</span></div>
+    <div class="chart-wrap"><canvas id="spectrum" aria-label="กราฟสเปกตรัมความถี่"></canvas></div>
+    <div class="legend"><span><i class="swatch" style="background:#42d7f5"></i>ระดับความถี่</span><span>แกนตั้ง: dBFS</span><span>แกนนอน: Frequency (Hz)</span></div>
+  </section>
+
+  <section class="panel">
+    <div class="section-title"><h2>RTA — 31 Band</h2><span class="hint">Octave / 1⁄3 Octave</span></div>
+    <canvas id="bars" aria-label="กราฟ RTA 31 แบนด์"></canvas>
+    <div class="legend"><span><i class="swatch" style="background:#6ee7a8"></i>ค่าเฉลี่ยพลังงานในแต่ละแบนด์</span><span>หน่วย dBFS (ไม่ใช่ dB SPL ที่ผ่านการคาลิเบรต)</span></div>
+  </section>
+
+  <section class="panel">
+    <div class="section-title"><h2>ตั้งค่าการแสดงผล</h2><span class="hint">ปรับได้ขณะวิเคราะห์</span></div>
+    <div class="range-row"><div><label for="gain">Display Gain</label><input id="gain" type="range" min="-30" max="30" value="0" step="1"></div><output id="gainVal">0 dB</output></div>
+    <div class="range-row" style="margin-top:13px"><div><label for="floor">ขอบล่างของกราฟ</label><input id="floor" type="range" min="-120" max="-50" value="-100" step="5"></div><output id="floorVal">-100 dBFS</output></div>
+    <div class="actions" style="margin-top:14px"><button id="save" class="secondary">บันทึกกราฟเป็น PNG</button><button id="reset" class="secondary">คืนค่าเริ่มต้น</button></div>
+  </section>
+
+  <div class="note">หมายเหตุ: โปรแกรมนี้วิเคราะห์เสียงที่รับผ่านไมโครโฟนหรือ Audio Interface ที่ระบบปฏิบัติการแสดงเป็นอุปกรณ์รับเสียง ไม่สามารถดึงเสียงภายในเครื่อง/เสียงจากทุกแอปโดยตรงได้ทุกเบราว์เซอร์ และค่า dBFS ไม่ใช่ค่าความดัง dB SPL จริงหากยังไม่ได้คาลิเบรต</div>
+</main>
+<footer>RTA Analyzer • ทำงานภายในเบราว์เซอร์ • ไม่บันทึกหรือส่งเสียงออกจากอุปกรณ์</footer>
+<script>
+(()=>{
+'use strict';
+const $=id=>document.getElementById(id);
+const spectrum=$('spectrum'), bars=$('bars');
+const sctx=spectrum.getContext('2d'), bctx=bars.getContext('2d');
+let audioCtx=null, analyser=null, stream=null, source=null, raf=0, freqData=null, timeData=null, running=false, peakHold=-120;
+const centers=[20,25,31.5,40,50,63,80,100,125,160,200,250,315,400,500,630,800,1000,1250,1600,2000,2500,3150,4000,5000,6300,8000,10000,12500,16000,20000];
+const labels=['20','25','31.5','40','50','63','80','100','125','160','200','250','315','400','500','630','800','1k','1.25k','1.6k','2k','2.5k','3.15k','4k','5k','6.3k','8k','10k','12.5k','16k','20k'];
+let smoothed=new Array(centers.length).fill(-120), lastBands=smoothed.slice();
+function resizeCanvas(c,ctx){
+ const dpr=Math.min(window.devicePixelRatio||1,2),r=c.getBoundingClientRect();
+ const w=Math.max(1,Math.round(r.width*dpr)),h=Math.max(1,Math.round(r.height*dpr));
+ if(c.width!==w||c.height!==h){c.width=w;c.height=h}
+ ctx.setTransform(dpr,0,0,dpr,0,0);
+}
+function db(v){return 20*Math.log10(Math.max(v,1e-8))}
+function getBandValues(){
+ const nyquist=audioCtx.sampleRate/2, binHz=audioCtx.sampleRate/analyser.fftSize;
+ const minBin=Math.max(1,Math.floor(20/binHz)), maxBin=Math.min(freqData.length-1,Math.ceil(20000/binHz));
+ const out=[];
+ for(let i=0;i<centers.length;i++){
+  const lo=centers[i]/Math.pow(2,1/6), hi=centers[i]*Math.pow(2,1/6);
+  const a=Math.max(minBin,Math.floor(lo/binHz)), z=Math.min(maxBin,Math.ceil(hi/binHz));
+  let sum=0,n=0;
+  for(let k=a;k<=z;k++){const amp=Math.pow(10,freqData[k]/20);sum+=amp*amp;n++}
+  out.push(n?10*Math.log10(sum/n):-120);
+ }
+ return out;
+}
+function drawGrid(ctx,w,h,minDb){
+ ctx.clearRect(0,0,w,h);ctx.fillStyle='#081321';ctx.fillRect(0,0,w,h);
+ ctx.font='10px system-ui';ctx.strokeStyle='#24364d';ctx.lineWidth=1;ctx.fillStyle='#91a5bf';
+ for(let d=-20;d>=minDb;d-=10){const y=h-(d-minDb)/(-minDb)* (h-28)-18;ctx.beginPath();ctx.moveTo(38,y);ctx.lineTo(w-8,y);ctx.stroke();ctx.fillText(d,5,y+3)}
+}
+function drawSpectrum(){
+ const w=spectrum.clientWidth,h=spectrum.clientHeight,min=Number($('floor').value),gain=Number($('gain').value);
+ resizeCanvas(spectrum,sctx);drawGrid(sctx,w,h,min);
+ if(!analyser)return;
+ const n=freqData.length,binHz=audioCtx.sampleRate/analyser.fftSize;
+ const xFor=f=>38+(Math.log10(f/20)/3)*(w-50);
+ sctx.beginPath();sctx.strokeStyle='#42d7f5';sctx.lineWidth=2;
+ let started=false;
+ for(let x=38;x<w-8;x+=2){
+  const f=20*Math.pow(1000,(x-38)/(w-46)),k=Math.max(0,Math.min(n-1,Math.round(f/binHz)));
+  const val=Math.max(min,Math.min(0,freqData[k]+gain)),y=h-18-(val-min)/(-min)*(h-28);
+  if(!started){sctx.moveTo(x,y);started=true}else sctx.lineTo(x,y);
+ }
+ sctx.stroke();
+ sctx.fillStyle='#91a5bf';sctx.font='10px system-ui';
+ [20,50,100,200,500,1000,2000,5000,10000,20000].forEach(f=>{const x=xFor(f);sctx.fillText(f>=1000?(f/1000)+'k':f,x-9,h-5)});
+}
+function drawBars(){
+ const w=bars.clientWidth,h=bars.clientHeight,min=Number($('floor').value),gain=Number($('gain').value);
+ resizeCanvas(bars,bctx);drawGrid(bctx,w,h,min);
+ const left=42,right=8,top=10,bottom=24,plotW=w-left-right,plotH=h-top-bottom,step=plotW/centers.length,bw=Math.max(3,step*.68);
+ bctx.font='9px system-ui';bctx.textAlign='center';
+ for(let i=0;i<centers.length;i++){
+  const v=Math.max(min,Math.min(0,smoothed[i]+gain)),height=(v-min)/(-min)*plotH,x=left+i*step+(step-bw)/2,y=top+plotH-height;
+  const grad=bctx.createLinearGradient(0,y,0,top+plotH);grad.addColorStop(0,'#6ee7a8');grad.addColorStop(1,'#168c9b');
+  bctx.fillStyle=grad;bctx.fillRect(x,y,bw,height);
+  if(i%2===0||i===centers.length-1){bctx.fillStyle='#91a5bf';bctx.fillText(labels[i],left+i*step+step/2,h-6)}
+ }
+}
+function updateMetrics(){
+ analyser.getFloatTimeDomainData(timeData);
+ let sum=0,pk=0;for(const v of timeData){sum+=v*v;pk=Math.max(pk,Math.abs(v))}
+ const rmsDb=db(Math.sqrt(sum/timeData.length)),peakDb=db(pk);
+ peakHold=Math.max(peakHold-0.15,peakDb);
+ $('rms').textContent=(rmsDb<-119?'-∞':rmsDb.toFixed(1))+' dBFS';
+ $('peak').textContent=(peakHold<-119?'-∞':peakHold.toFixed(1))+' dBFS';
+ let best=-1,idx=0;for(let i=1;i<freqData.length;i++){if(freqData[i]>best){best=freqData[i];idx=i}}
+ const hz=idx*audioCtx.sampleRate/analyser.fftSize;
+ $('dominant').textContent=hz>=1000?(hz/1000).toFixed(2)+' kHz':Math.round(hz)+' Hz';
+}
+function tick(){
+ if(!running)return;
+ analyser.getFloatFrequencyData(freqData);
+ const vals=getBandValues(),s=Number($('smoothing').value);
+ smoothed=vals.map((v,i)=>s*smoothed[i]+(1-s)*v);
+ updateMetrics();drawSpectrum();drawBars();
+ raf=requestAnimationFrame(tick);
+}
+async function refreshDevices(){
+ if(!navigator.mediaDevices?.enumerateDevices)return;
+ try{
+  const devices=await navigator.mediaDevices.enumerateDevices(),inputs=devices.filter(d=>d.kind==='audioinput'),sel=$('device'),current=sel.value;
+  sel.innerHTML='';
+  const def=document.createElement('option');def.value='';def.textContent='ไมโครโฟนเริ่มต้นของอุปกรณ์';sel.appendChild(def);
+  inputs.forEach((d,i)=>{const o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label||`Audio Input ${i+1}`;sel.appendChild(o)});
+  if([...sel.options].some(o=>o.value===current))sel.value=current;
+ }catch(e){}
+}
+async function start(){
+ if(running)return;
+ if(!navigator.mediaDevices?.getUserMedia){setStatus('เบราว์เซอร์นี้ไม่รองรับไมโครโฟน กรุณาเปิดผ่าน HTTPS ใน Safari/Chrome',false);return}
+ try{
+  setStatus('กำลังขอสิทธิ์ใช้งานไมโครโฟน…',false);
+  const deviceId=$('device').value;
+  stream=await navigator.mediaDevices.getUserMedia({audio:{deviceId:deviceId?{exact:deviceId}:undefined,echoCancellation:false,noiseSuppression:false,autoGainControl:false},video:false});
+  const AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC)throw new Error('เบราว์เซอร์ไม่รองรับ Web Audio API');
+  audioCtx=new AC();if(audioCtx.state==='suspended')await audioCtx.resume();
+  analyser=audioCtx.createAnalyser();analyser.fftSize=Number($('fft').value);analyser.smoothingTimeConstant=0;
+  source=audioCtx.createMediaStreamSource(stream);source.connect(analyser);
+  freqData=new Float32Array(analyser.frequencyBinCount);timeData=new Float32Array(analyser.fftSize);
+  smoothed.fill(-120);peakHold=-120;running=true;
+  $('start').disabled=true;$('stop').disabled=false;$('inputState').textContent='LIVE';
+  $('dot').classList.add('live');setStatus('กำลังวิเคราะห์เสียงแบบเรียลไทม์',true);
+  await refreshDevices();raf=requestAnimationFrame(tick);
+ }catch(err){
+  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
+  setStatus(err.name==='NotAllowedError'?'ไม่ได้รับอนุญาตใช้ไมโครโฟน — โปรดอนุญาตใน Settings ของเบราว์เซอร์':(err.message||'ไม่สามารถเริ่มรับเสียงได้'),false);
+ }
+}
+function stop(){
+ running=false;cancelAnimationFrame(raf);
+ if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
+ if(source){try{source.disconnect()}catch(e){}source=null}
+ if(audioCtx){audioCtx.close();audioCtx=null}
+ analyser=null;$('start').disabled=false;$('stop').disabled=true;$('inputState').textContent='หยุด';
+ $('dot').classList.remove('live');setStatus('หยุดการวิเคราะห์แล้ว',false);
+}
+function setStatus(t,live){$('status').textContent=t;if(!live)$('dot').classList.remove('live')}
+$('start').addEventListener('click',start);$('stop').addEventListener('click',stop);
+$('fft').addEventListener('change',()=>{if(running){const was=$('device').value;stop();$('device').value=was;start()}});
+$('gain').addEventListener('input',()=>{$('gainVal').textContent=$('gain').value+' dB';if(!running){drawSpectrum();drawBars()}});
+$('floor').addEventListener('input',()=>{$('floorVal').textContent=$('floor').value+' dBFS';if(!running){drawSpectrum();drawBars()}});
+$('save').addEventListener('click',()=>{
+ const c=document.createElement('canvas'),w=Math.max(spectrum.width,bars.width),h=spectrum.height+bars.height+60;c.width=w;c.height=h;
+ const x=c.getContext('2d');x.fillStyle='#0b1220';x.fillRect(0,0,w,h);x.fillStyle='#edf4ff';x.font='bold 20px system-ui';x.fillText('RTA Analyzer — '+new Date().toLocaleString(),18,28);
+ x.drawImage(spectrum,0,40,w,spectrum.height);x.drawImage(bars,0,50+spectrum.height,w,bars.height);
+ const a=document.createElement('a');a.download='RTA-Analyzer-'+Date.now()+'.png';a.href=c.toDataURL('image/png');a.click();
+});
+$('reset').addEventListener('click',()=>{$('gain').value=0;$('gainVal').textContent='0 dB';$('floor').value=-100;$('floorVal').textContent='-100 dBFS';$('fft').value=4096;$('smoothing').value=.55;if(running){stop();start()}else{drawSpectrum();drawBars()}});
+window.addEventListener('resize',()=>{drawSpectrum();drawBars()});
+window.addEventListener('pagehide',stop);
+refreshDevices();drawSpectrum();drawBars();
+})();
+</script>
+</body>
+</html>
